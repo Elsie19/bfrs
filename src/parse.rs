@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::ops::AddAssign;
 use std::str::FromStr;
 
@@ -9,6 +10,16 @@ use pest_consume::match_nodes;
 #[grammar = "instructions.pest"]
 pub struct Ir {
     ir: Vec<Instr>,
+    pub tape_size: usize,
+}
+
+impl Default for Ir {
+    fn default() -> Self {
+        Self {
+            ir: vec![],
+            tape_size: 30_000,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,7 +40,10 @@ pub enum Instr {
     Jmp(Vec<Instr>),
 
     // Specialized optimization instructions
+    /// `[+]`/`[-]`
     Clear,
+    /// Copy instruction.
+    Copy(isize),
 }
 
 impl Instr {
@@ -111,14 +125,18 @@ pub trait OptimizationPasses {
     /// Loop backwards over the code, and remove any code until a side-effect is reached.
     fn clear_dead_sideeffects(&mut self);
 
+    /// Flatten copy loops into constant time operations.
+    fn flatten_copy_loops(&mut self);
+
     /// Precompute as much as possible before hitting an input side-effect (output side-effects are
     /// ok).
     fn precompute(&mut self);
 
-    fn optimize(&mut self, opt_level: OptLevel) {
+    fn optimize(&mut self, _opt_level: OptLevel) {
         self.strip_beginning_bracket_comments();
         self.clear_loops();
         self.contraction();
+        self.flatten_copy_loops();
         self.clear_dead_sideeffects();
     }
 }
@@ -133,6 +151,7 @@ impl FromIterator<Instr> for Ir {
     fn from_iter<T: IntoIterator<Item = Instr>>(iter: T) -> Self {
         Self {
             ir: iter.into_iter().collect(),
+            ..Default::default()
         }
     }
 }
@@ -230,6 +249,7 @@ impl OptimizationPasses for Ir {
             if let Instr::Jmp(ref mut inner) = cur_instr {
                 let mut sub_ir = Ir {
                     ir: std::mem::take(inner),
+                    tape_size: self.tape_size,
                 };
                 sub_ir.contraction();
                 *inner = sub_ir.ir;
@@ -242,6 +262,7 @@ impl OptimizationPasses for Ir {
                 if let Instr::Jmp(ref mut inner) = next_instr {
                     let mut sub_ir = Ir {
                         ir: std::mem::take(inner),
+                        tape_size: self.tape_size,
                     };
                     sub_ir.contraction();
                     *inner = sub_ir.ir;
@@ -262,6 +283,89 @@ impl OptimizationPasses for Ir {
 
         drop(iter);
         self.ir = new_ir;
+    }
+
+    fn flatten_copy_loops(&mut self) {
+        flatten(&mut self.ir);
+
+        fn flatten(ir: &mut Vec<Instr>) {
+            let mut i = 0;
+            while i < ir.len() {
+                match &mut ir[i] {
+                    Instr::Jmp(body) => {
+                        flatten(body);
+
+                        if let Some(copies) = found_copy_loop(body) {
+                            ir.remove(i);
+
+                            for (offset, count) in &copies {
+                                for _ in 0..*count {
+                                    ir.insert(i, Instr::Copy(*offset));
+                                    i += 1;
+                                }
+                            }
+
+                            ir.insert(i, Instr::Clear);
+                        } else {
+                            i += 1;
+                        }
+                    }
+                    _ => i += 1,
+                }
+            }
+        }
+
+        fn found_copy_loop(body: &[Instr]) -> Option<Vec<(isize, isize)>> {
+            let mut offset = 0;
+            let mut copies: HashMap<isize, isize> = HashMap::new();
+            let mut found_sub_at_zero = false;
+
+            for instr in body {
+                match instr {
+                    Instr::IncPtr(n) => offset += *n,
+                    Instr::DecPtr(n) => offset -= *n,
+                    Instr::Inc(n) => {
+                        if offset == 0 {
+                            if *n != 0 {
+                                return None;
+                            }
+                        } else {
+                            if *n <= 0 {
+                                return None;
+                            }
+                            *copies.entry(offset).or_insert(0) += *n;
+                        }
+                    }
+                    Instr::Dec(n) => {
+                        if offset == 0 {
+                            // Must be exactly one subtraction of 1 at zero offset
+                            if *n != 1 || found_sub_at_zero {
+                                return None;
+                            }
+                            found_sub_at_zero = true;
+                        } else {
+                            // No decrements allowed outside zero offset
+                            return None;
+                        }
+                    }
+                    // Any other instruction invalidates the pattern
+                    _ => return None,
+                }
+            }
+
+            if offset != 0 {
+                return None;
+            }
+
+            if !found_sub_at_zero || copies.is_empty() {
+                return None;
+            }
+
+            let mut res: Vec<(isize, isize)> = copies.into_iter().collect();
+            res.sort_by_key(|(off, _)| *off);
+
+            Some(res)
+        }
     }
 
     fn clear_dead_sideeffects(&mut self) {

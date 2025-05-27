@@ -8,10 +8,10 @@ impl Target for C {
         format!(
             "#include <stdio.h>
 int main(void) {{
-char mem[65536] = {{0}};
+char mem[{}] = {{0}};
 int p = 0;
-{}
-}}",
+{}}}",
+            ir.tape_size.clone(),
             ir.into_iter().map(Self::format_instr).collect::<String>()
         )
     }
@@ -31,6 +31,7 @@ int p = 0;
                     .map(|x| Self::format_instr(x.clone()))
                     .collect::<String>()
             ),
+            Instr::Copy(offset) => format!("mem[p+{offset}] += mem[p];\n"),
         }
     }
 }
