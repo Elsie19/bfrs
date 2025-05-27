@@ -56,8 +56,34 @@ impl AddAssign for Instr {
                 }
             }
             (Self::DecPtr(lhs), Self::DecPtr(rhs)) => *self = Self::DecPtr(*lhs + rhs),
+
+            // DecPtr(1) + IncPtr(2) = IncPtr(1)
+            (Self::DecPtr(lhs), Self::IncPtr(rhs)) => {
+                let out = -lhs + rhs;
+                *self = if out > 0 {
+                    Self::IncPtr(out)
+                } else {
+                    Self::DecPtr(out.abs())
+                }
+            }
             (Self::Inc(lhs), Self::Inc(rhs)) => *self = Self::Inc(*lhs + rhs),
+            (Self::Inc(lhs), Self::Dec(rhs)) => {
+                let out = lhs + -rhs;
+                *self = if out < 0 {
+                    Self::Dec(out.abs())
+                } else {
+                    Self::Inc(out)
+                }
+            }
             (Self::Dec(lhs), Self::Dec(rhs)) => *self = Self::Dec(*lhs + rhs),
+            (Self::Dec(lhs), Self::Inc(rhs)) => {
+                let out = -lhs + rhs;
+                *self = if out > 0 {
+                    Self::Inc(out)
+                } else {
+                    Self::Dec(out.abs())
+                }
+            }
             _ => {}
         }
     }
@@ -92,6 +118,7 @@ pub trait OptimizationPasses {
     fn optimize(&mut self, opt_level: OptLevel) {
         self.strip_beginning_bracket_comments();
         self.clear_loops();
+        self.contraction();
         self.clear_dead_sideeffects();
     }
 }
@@ -171,7 +198,7 @@ impl Ir {
 
     fn program(input: Node) -> Result<Self, pest_consume::Error<Rule>> {
         Ok(match_nodes!(input.into_children();
-            [instructions(instrs).., EOI(_)] => instrs.collect(),
+            [instructions(instrs).., EOI(())] => instrs.collect(),
         ))
     }
 }
@@ -195,7 +222,47 @@ impl OptimizationPasses for Ir {
         }
     }
 
-    fn contraction(&mut self) {}
+    fn contraction(&mut self) {
+        let mut new_ir = Vec::with_capacity(self.ir.len());
+        let mut iter = self.ir.drain(..).peekable();
+
+        while let Some(mut cur_instr) = iter.next() {
+            if let Instr::Jmp(ref mut inner) = cur_instr {
+                let mut sub_ir = Ir {
+                    ir: std::mem::take(inner),
+                };
+                sub_ir.contraction();
+                *inner = sub_ir.ir;
+            }
+
+            while let Some(next_instr) = iter.peek() {
+                let mut temp = cur_instr.clone();
+                let mut next_instr = next_instr.clone();
+
+                if let Instr::Jmp(ref mut inner) = next_instr {
+                    let mut sub_ir = Ir {
+                        ir: std::mem::take(inner),
+                    };
+                    sub_ir.contraction();
+                    *inner = sub_ir.ir;
+                }
+
+                temp += next_instr;
+
+                if temp == cur_instr {
+                    break;
+                } else {
+                    cur_instr = temp;
+                    iter.next(); // Swallow the `next_instr` instruction.
+                }
+            }
+
+            new_ir.push(cur_instr);
+        }
+
+        drop(iter);
+        self.ir = new_ir;
+    }
 
     fn clear_dead_sideeffects(&mut self) {
         while let Some(instr) = self.ir.pop() {
