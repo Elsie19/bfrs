@@ -14,7 +14,7 @@ fn main() -> anyhow::Result<()> {
 
     let mut ir: Ir = fs::read_to_string(args.file)?.parse()?;
 
-    ir.strip_beginning_bracket_comments();
+    ir.optimize(parse::OptLevel::Basic);
 
     println!(
         "{}",

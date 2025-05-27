@@ -1,4 +1,5 @@
-use std::{collections::VecDeque, str::FromStr};
+use std::ops::AddAssign;
+use std::str::FromStr;
 
 use pest_consume::Parser;
 
@@ -7,25 +8,59 @@ use pest_consume::match_nodes;
 #[derive(Parser, Debug)]
 #[grammar = "instructions.pest"]
 pub struct Ir {
-    ir: VecDeque<Instr>,
+    ir: Vec<Instr>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Instr {
     /// `>`
-    IncPtr(usize),
+    IncPtr(isize),
     /// `<`
-    DecPtr(usize),
+    DecPtr(isize),
     /// `+`
-    Inc(usize),
+    Inc(isize),
     /// `-`
-    Dec(usize),
+    Dec(isize),
     /// `.`
     Output,
     /// `,`
     Input,
     /// `[]`
     Jmp(Vec<Instr>),
+
+    // Specialized optimization instructions
+    Clear,
+}
+
+impl Instr {
+    pub fn has_pure(&self) -> bool {
+        match self {
+            Self::Jmp(jmp) => jmp.iter().any(Instr::has_pure),
+            Self::Input | Self::Output => false,
+            _ => true,
+        }
+    }
+}
+
+impl AddAssign for Instr {
+    fn add_assign(&mut self, rhs: Self) {
+        match (&self, rhs) {
+            (Self::IncPtr(lhs), Self::IncPtr(rhs)) => *self = Self::IncPtr(*lhs + rhs),
+            // IncPtr(1) + DecPtr(2) = DecPtr(1)
+            (Self::IncPtr(lhs), Self::DecPtr(rhs)) => {
+                let out = lhs + -rhs;
+                *self = if out < 0 {
+                    Self::DecPtr(out.abs())
+                } else {
+                    Self::IncPtr(out)
+                }
+            }
+            (Self::DecPtr(lhs), Self::DecPtr(rhs)) => *self = Self::DecPtr(*lhs + rhs),
+            (Self::Inc(lhs), Self::Inc(rhs)) => *self = Self::Inc(*lhs + rhs),
+            (Self::Dec(lhs), Self::Dec(rhs)) => *self = Self::Dec(*lhs + rhs),
+            _ => {}
+        }
+    }
 }
 
 #[derive(Debug, Ord, PartialOrd, PartialEq, Eq)]
@@ -36,10 +71,28 @@ pub enum OptLevel {
 }
 
 pub trait OptimizationPasses {
+    /// Loops that are the very first instruction in a brainfuck program are useless, and usually
+    /// used for comments, so we can strip those.
     fn strip_beginning_bracket_comments(&mut self);
 
+    /// Compress multiple single instructions into one.
+    fn contraction(&mut self);
+
+    /// In brainfuck, a common idiom is `[-]`/`[+]` to reset the current element, but this takes at
+    /// most 254 iterations, which can be easily compressed into just one, which is to do `set mem[p] = 0`.
+    fn clear_loops(&mut self);
+
+    /// Loop backwards over the code, and remove any code until a side-effect is reached.
+    fn clear_dead_sideeffects(&mut self);
+
+    /// Precompute as much as possible before hitting an input side-effect (output side-effects are
+    /// ok).
+    fn precompute(&mut self);
+
     fn optimize(&mut self, opt_level: OptLevel) {
-        todo!();
+        self.strip_beginning_bracket_comments();
+        self.clear_loops();
+        self.clear_dead_sideeffects();
     }
 }
 
@@ -62,7 +115,7 @@ impl IntoIterator for Ir {
     type IntoIter = std::vec::IntoIter<Self::Item>;
 
     fn into_iter(self) -> Self::IntoIter {
-        Vec::from(self.ir).into_iter()
+        self.ir.into_iter()
     }
 }
 
@@ -137,8 +190,46 @@ impl FromStr for Ir {
 
 impl OptimizationPasses for Ir {
     fn strip_beginning_bracket_comments(&mut self) {
-        if let Some(Instr::Jmp(_)) = self.ir.front() {
-            self.ir.pop_front();
+        if let Some(Instr::Jmp(_)) = self.ir.first() {
+            self.ir.remove(0);
+        }
+    }
+
+    fn contraction(&mut self) {}
+
+    fn clear_dead_sideeffects(&mut self) {
+        while let Some(instr) = self.ir.pop() {
+            match instr {
+                Instr::Input | Instr::Output => {
+                    // We hit some form of side-effect, so put it back.
+                    self.ir.push(instr);
+                    break;
+                }
+                jmp @ Instr::Jmp(_) if jmp.has_pure() => {
+                    self.ir.push(jmp);
+                    break;
+                }
+                // Remove it, it has no effect on the final code.
+                _ => {}
+            }
+        }
+    }
+
+    fn precompute(&mut self) {}
+
+    fn clear_loops(&mut self) {
+        clear_instrs(&mut self.ir);
+
+        fn clear_instrs(ir: &mut [Instr]) {
+            for instr in ir.iter_mut() {
+                if let Instr::Jmp(jmp) = instr {
+                    clear_instrs(jmp);
+
+                    if jmp.as_slice() == [Instr::Inc(1)] || jmp.as_slice() == [Instr::Dec(1)] {
+                        *instr = Instr::Clear;
+                    }
+                }
+            }
         }
     }
 }

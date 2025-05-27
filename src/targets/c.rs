@@ -12,10 +12,7 @@ char mem[65536] = {{0}};
 int p = 0;
 {}
 }}",
-            ir.into_iter()
-                .map(Self::format_instr)
-                .collect::<Vec<_>>()
-                .join("")
+            ir.into_iter().map(Self::format_instr).collect::<String>()
         )
     }
 
@@ -27,12 +24,12 @@ int p = 0;
             Instr::DecPtr(x) => format!("p -= {x};\n"),
             Instr::Output => "putchar(mem[p]);\n".to_string(),
             Instr::Input => "mem[p] = getchar();\n".to_string(),
+            Instr::Clear => "mem[p] = 0;\n".to_string(),
             Instr::Jmp(jmp) => format!(
                 "while(mem[p]) {{\n{}}}\n",
                 jmp.iter()
                     .map(|x| Self::format_instr(x.clone()))
-                    .collect::<Vec<_>>()
-                    .join("")
+                    .collect::<String>()
             ),
         }
     }
