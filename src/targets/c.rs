@@ -6,7 +6,9 @@ pub struct C {}
 impl Target for C {
     fn from_ir(ir: crate::parse::Ir) -> String {
         format!(
-            "#include <stdio.h>
+            "#define _GNU_SOURCE
+#include <stdio.h>
+#include <string.h>
 int main(void) {{
 char mem[{}] = {{0}};
 int p = 0;
@@ -32,6 +34,12 @@ int p = 0;
                     .collect::<String>()
             ),
             Instr::Copy(offset) => format!("mem[p+{offset}] += mem[p];\n"),
+            Instr::ScanLeft => {
+                "p -= (long)((void *)(mem + p) - memrchr(mem, 0, p + 1));\n".to_string()
+            }
+            Instr::ScanRight => {
+                "p += (long)(memchr(mem + p, 0, sizeof(mem)) - (void *)(mem + p));\n".to_string()
+            }
         }
     }
 }

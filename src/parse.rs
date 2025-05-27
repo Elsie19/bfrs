@@ -44,6 +44,10 @@ pub enum Instr {
     Clear,
     /// Copy instruction.
     Copy(isize),
+    /// `[>]`
+    ScanRight,
+    /// `[<]`
+    ScanLeft,
 }
 
 impl Instr {
@@ -396,8 +400,11 @@ impl OptimizationPasses for Ir {
                 if let Instr::Jmp(jmp) = instr {
                     clear_instrs(jmp);
 
-                    if jmp.as_slice() == [Instr::Inc(1)] || jmp.as_slice() == [Instr::Dec(1)] {
-                        *instr = Instr::Clear;
+                    match jmp.as_slice() {
+                        [Instr::Inc(1)] | [Instr::Dec(1)] => *instr = Instr::Clear,
+                        [Instr::IncPtr(1)] => *instr = Instr::ScanRight,
+                        [Instr::DecPtr(1)] => *instr = Instr::ScanLeft,
+                        _ => {}
                     }
                 }
             }
