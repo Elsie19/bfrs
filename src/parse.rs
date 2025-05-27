@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::collections::HashSet;
 use std::ops::AddAssign;
 use std::str::FromStr;
 
@@ -10,7 +11,11 @@ use pest_consume::match_nodes;
 #[grammar = "instructions.pest"]
 pub struct Ir {
     ir: Vec<Instr>,
+    /// Maximum tape size.
     pub tape_size: usize,
+    /// Precomputed tape.
+    pub prelude: Vec<u8>,
+    pub pointer: isize,
 }
 
 impl Default for Ir {
@@ -18,6 +23,8 @@ impl Default for Ir {
         Self {
             ir: vec![],
             tape_size: 30_000,
+            prelude: vec![],
+            pointer: 0,
         }
     }
 }
@@ -48,6 +55,8 @@ pub enum Instr {
     ScanRight,
     /// `[<]`
     ScanLeft,
+    SetPtr(isize),
+    Comment(String),
 }
 
 impl Instr {
@@ -123,7 +132,7 @@ pub trait OptimizationPasses {
     fn contraction(&mut self);
 
     /// In brainfuck, a common idiom is `[-]`/`[+]` to reset the current element, but this takes at
-    /// most 254 iterations, which can be easily compressed into just one, which is to do `set mem[p] = 0`.
+    /// most 255 iterations, which can be easily compressed into just one, which is to do `set mem[p] = 0`.
     fn clear_loops(&mut self);
 
     /// Loop backwards over the code, and remove any code until a side-effect is reached.
@@ -142,6 +151,7 @@ pub trait OptimizationPasses {
         self.contraction();
         self.flatten_copy_loops();
         self.clear_dead_sideeffects();
+        self.precompute();
     }
 }
 
@@ -254,6 +264,8 @@ impl OptimizationPasses for Ir {
                 let mut sub_ir = Ir {
                     ir: std::mem::take(inner),
                     tape_size: self.tape_size,
+                    prelude: self.prelude.clone(),
+                    pointer: self.pointer,
                 };
                 sub_ir.contraction();
                 *inner = sub_ir.ir;
@@ -267,6 +279,8 @@ impl OptimizationPasses for Ir {
                     let mut sub_ir = Ir {
                         ir: std::mem::take(inner),
                         tape_size: self.tape_size,
+                        prelude: self.prelude.clone(),
+                        pointer: self.pointer,
                     };
                     sub_ir.contraction();
                     *inner = sub_ir.ir;
@@ -390,7 +404,53 @@ impl OptimizationPasses for Ir {
         }
     }
 
-    fn precompute(&mut self) {}
+    fn precompute(&mut self) {
+        let mut pointer = 0;
+        let mut cells: HashMap<isize, isize> = HashMap::new();
+        let mut cleared: HashSet<isize> = HashSet::new();
+
+        let mut cut_idx = 0;
+
+        for (idx, instr) in self.ir.iter().enumerate() {
+            match instr {
+                Instr::IncPtr(n) => pointer += n,
+                Instr::DecPtr(n) => pointer -= n,
+                Instr::SetPtr(n) => pointer = *n,
+                Instr::Inc(n) => {
+                    *cells.entry(pointer).or_insert(0) += n;
+                    cleared.remove(&pointer);
+                }
+                Instr::Dec(n) => {
+                    *cells.entry(pointer).or_insert(0) -= n;
+                    cleared.remove(&pointer);
+                }
+                Instr::Clear => {
+                    cells.remove(&pointer);
+                    cleared.insert(pointer);
+                }
+                Instr::Copy(_) | Instr::ScanLeft | Instr::ScanRight | Instr::Jmp(_) => break,
+                Instr::Input => break,
+                Instr::Output | Instr::Comment(_) => {}
+            }
+
+            cut_idx = idx + 1;
+        }
+
+        for cell in cleared {
+            cells.insert(cell, 0);
+        }
+
+        let max = *cells.keys().max().unwrap_or(&-1);
+        let mut prelude = vec![0u8; (max + 1) as usize];
+        for (k, v) in cells {
+            prelude[k as usize] = v as u8;
+        }
+
+        self.prelude = prelude;
+        self.pointer = pointer;
+
+        self.ir = self.ir.split_off(cut_idx);
+    }
 
     fn clear_loops(&mut self) {
         clear_instrs(&mut self.ir);
