@@ -1,0 +1,14 @@
+program = { SOI ~ instructions* ~ EOI }
+
+instructions = { inc_ptr | dec_ptr | inc | dec | output | input | jmp }
+
+inc_ptr = { ">" }
+dec_ptr = { "<" }
+inc     = { "+" }
+dec     = { "-" }
+output  = { "." }
+input   = { "," }
+jmp     = { "[" ~ instructions* ~ "]" }
+
+WHITESPACE = _{ " " | "\t" | NEWLINE }
+COMMENT    = _{ !(">" | "<" | "+" | "-" | "." | "," | "[" | "]") ~ ANY{1} }

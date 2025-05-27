@@ -1,0 +1,10 @@
+[package]
+name = "bfrs"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.98"
+clap = { version = "4.5.38", features = ["derive"] }
+pest = "2.8.0"
+pest_consume = "1.1.3"
