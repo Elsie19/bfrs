@@ -369,20 +369,13 @@ fn copy(func: &mut Function, table: &mut Qbe, value: i64) {
         qbe::Instr::Load(Type::Word, table.pointer()),
     );
     *table += 1;
-    if value >= 0 {
-        func.assign_instr(
-            table.as_value(),
-            Type::Word,
-            qbe::Instr::Add(table.prev(), qbe::Value::Const(value as u64)),
-        );
+    // BUG: We can overflow the tape.
+    let offset = if value >= 0 {
+        qbe::Instr::Add(table.prev(), qbe::Value::Const(value as u64))
     } else {
-        // Go "negative"
-        func.assign_instr(
-            table.as_value(),
-            Type::Word,
-            qbe::Instr::Sub(table.prev(), qbe::Value::Const(value.unsigned_abs())),
-        );
-    }
+        qbe::Instr::Sub(table.prev(), qbe::Value::Const(value.unsigned_abs()))
+    };
+    func.assign_instr(table.as_value(), Type::Word, offset);
     *table += 1;
     func.assign_instr(
         table.as_value(),

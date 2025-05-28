@@ -183,7 +183,7 @@ pub trait OptimizationPasses {
             self.contraction();
         }
         if opt_level >= OptLevel::Aggressive {
-            self.flatten_copy_loops();
+            // self.flatten_copy_loops();
             self.clear_dead_sideeffects();
             // self.precompute();
         }
