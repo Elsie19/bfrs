@@ -55,7 +55,7 @@ int p = {};
 impl C {
     pub fn emit_prelude(prelude: &[u8]) -> String {
         if prelude.is_empty() {
-            return "".into();
+            return String::new();
         }
 
         let array = prelude
