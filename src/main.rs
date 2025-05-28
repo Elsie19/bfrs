@@ -7,7 +7,7 @@ use std::fs;
 use args::{Args, Target as CompTarget};
 use clap::Parser;
 use parse::{Ir, OptimizationPasses};
-use targets::{c::C, qbe::Qbe, target_opt::Target};
+use targets::{c::C, ir::Ir as TargetIr, qbe::Qbe, target_opt::Target};
 
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
@@ -21,6 +21,7 @@ fn main() -> anyhow::Result<()> {
         match args.target {
             CompTarget::C => C::from_ir(ir),
             CompTarget::Native => Qbe::from_ir(ir),
+            CompTarget::Ir => TargetIr::from_ir(ir),
             CompTarget::JavaScript => unimplemented!(),
         }
     );

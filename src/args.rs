@@ -21,4 +21,5 @@ pub enum Target {
     Native,
     C,
     JavaScript,
+    Ir,
 }

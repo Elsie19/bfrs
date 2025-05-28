@@ -1,6 +1,7 @@
 use clap::ValueEnum;
 use std::collections::HashMap;
 use std::collections::HashSet;
+use std::fmt::Debug;
 use std::ops::AddAssign;
 use std::str::FromStr;
 
@@ -8,7 +9,7 @@ use pest_consume::Parser;
 
 use pest_consume::match_nodes;
 
-#[derive(Parser, Debug)]
+#[derive(Parser)]
 #[grammar = "instructions.pest"]
 pub struct Ir {
     ir: Vec<Instr>,
@@ -27,6 +28,12 @@ impl Default for Ir {
             prelude: vec![],
             pointer: 0,
         }
+    }
+}
+
+impl Debug for Ir {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_list().entries(&self.ir).finish()
     }
 }
 
