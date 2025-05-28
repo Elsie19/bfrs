@@ -98,7 +98,7 @@ impl Target for Qbe {
             Some(1),
             vec![
                 (Type::Byte, DataItem::Const(0)),
-                (Type::Zero, DataItem::Const(ir.tape_size as u64 - 1)),
+                (Type::Zero, DataItem::Const(ir.tape_size as u64)),
             ],
         ));
 
@@ -126,16 +126,40 @@ impl Target for Qbe {
         module.to_string()
     }
 
-    fn format_instr(instr: crate::parse::Instr) -> Self::InstrFormat {}
+    fn format_instr(_instr: crate::parse::Instr) -> Self::InstrFormat {}
 }
 
 fn do_ir(func: &mut Function, table: &mut Qbe, ir: &[crate::parse::Instr]) {
     for instr in ir {
         match instr {
-            crate::parse::Instr::Inc(x) => inc(func, table, &Op::Add, *x as u64),
-            crate::parse::Instr::Dec(x) => inc(func, table, &Op::Sub, *x as u64),
-            crate::parse::Instr::IncPtr(x) => inc_ptr(func, table, &Op::Add, *x as u64),
-            crate::parse::Instr::DecPtr(x) => inc_ptr(func, table, &Op::Sub, *x as u64),
+            crate::parse::Instr::Inc(x) => {
+                func.blocks
+                    .last_mut()
+                    .unwrap()
+                    .add_comment(format!("Inc({x})"));
+                inc(func, table, &Op::Add, *x as u64);
+            }
+            crate::parse::Instr::Dec(x) => {
+                func.blocks
+                    .last_mut()
+                    .unwrap()
+                    .add_comment(format!("Dec({x})"));
+                inc(func, table, &Op::Sub, *x as u64);
+            }
+            crate::parse::Instr::IncPtr(x) => {
+                func.blocks
+                    .last_mut()
+                    .unwrap()
+                    .add_comment(format!("IncPtr({x})"));
+                inc_ptr(func, table, &Op::Add, *x as u64);
+            }
+            crate::parse::Instr::DecPtr(x) => {
+                func.blocks
+                    .last_mut()
+                    .unwrap()
+                    .add_comment(format!("DecPtr({x})"));
+                inc_ptr(func, table, &Op::Sub, *x as u64);
+            }
             crate::parse::Instr::Jmp(jmp) => {
                 let (condition, body, join) = table.cond();
                 func.add_block(condition.clone());
@@ -146,9 +170,18 @@ fn do_ir(func: &mut Function, table: &mut Qbe, ir: &[crate::parse::Instr]) {
                 func.add_instr(qbe::Instr::Jmp(condition));
                 func.add_block(join);
             }
-            crate::parse::Instr::Input => input(func, table),
-            crate::parse::Instr::Output => output(func, table),
-            crate::parse::Instr::Clear => clear(func, table),
+            crate::parse::Instr::Input => {
+                func.blocks.last_mut().unwrap().add_comment("Input()");
+                input(func, table);
+            }
+            crate::parse::Instr::Output => {
+                func.blocks.last_mut().unwrap().add_comment("Output()");
+                output(func, table);
+            }
+            crate::parse::Instr::Clear => {
+                func.blocks.last_mut().unwrap().add_comment("Clear()");
+                clear(func, table);
+            }
             crate::parse::Instr::ScanLeft => do_ir(
                 func,
                 table,
@@ -163,7 +196,13 @@ fn do_ir(func: &mut Function, table: &mut Qbe, ir: &[crate::parse::Instr]) {
                     1,
                 )])],
             ),
-            crate::parse::Instr::Copy(x) => copy(func, table, *x as u64),
+            crate::parse::Instr::Copy(x) => {
+                func.blocks
+                    .last_mut()
+                    .unwrap()
+                    .add_comment(format!("Copy({x})"));
+                copy(func, table, *x as u64);
+            }
             crate::parse::Instr::SetPtr(x) => set_pointer(func, table, *x as u64),
             crate::parse::Instr::Comment(_) => {}
         }
