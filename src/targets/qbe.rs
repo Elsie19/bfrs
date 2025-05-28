@@ -201,7 +201,7 @@ fn do_ir(func: &mut Function, table: &mut Qbe, ir: &[crate::parse::Instr]) {
                     .last_mut()
                     .unwrap()
                     .add_comment(format!("Copy({x})"));
-                copy(func, table, *x as u64);
+                copy(func, table, *x as i64);
             }
             crate::parse::Instr::SetPtr(x) => set_pointer(func, table, *x as u64),
             crate::parse::Instr::Comment(_) => {}
@@ -362,18 +362,27 @@ fn input(func: &mut Function, table: &mut Qbe) {
     *table += 1;
 }
 
-fn copy(func: &mut Function, table: &mut Qbe, value: u64) {
+fn copy(func: &mut Function, table: &mut Qbe, value: i64) {
     func.assign_instr(
         table.as_value(),
         Type::Word,
         qbe::Instr::Load(Type::Word, table.pointer()),
     );
     *table += 1;
-    func.assign_instr(
-        table.as_value(),
-        Type::Word,
-        qbe::Instr::Add(table.prev(), qbe::Value::Const(value)),
-    );
+    if value >= 0 {
+        func.assign_instr(
+            table.as_value(),
+            Type::Word,
+            qbe::Instr::Add(table.prev(), qbe::Value::Const(value as u64)),
+        );
+    } else {
+        // Go "negative"
+        func.assign_instr(
+            table.as_value(),
+            Type::Word,
+            qbe::Instr::Sub(table.prev(), qbe::Value::Const(value.unsigned_abs())),
+        );
+    }
     *table += 1;
     func.assign_instr(
         table.as_value(),
@@ -386,12 +395,12 @@ fn copy(func: &mut Function, table: &mut Qbe, value: u64) {
         Type::Long,
         qbe::Instr::Add(format_mem(), table.prev()),
     );
-    let storeb = table.as_value();
+    let addr_offset = table.as_value();
     *table += 1;
     func.assign_instr(
         table.as_value(),
         Type::Word,
-        qbe::Instr::Load(Type::SignedByte, storeb.clone()),
+        qbe::Instr::Load(Type::SignedByte, addr_offset.clone()),
     );
     *table += 1;
     func.assign_instr(
@@ -399,8 +408,9 @@ fn copy(func: &mut Function, table: &mut Qbe, value: u64) {
         Type::Word,
         qbe::Instr::Extsb(table.prev()),
     );
-    let add = table.as_value();
+    let val_at_offset = table.as_value();
     *table += 1;
+
     func.assign_instr(
         table.as_value(),
         Type::Word,
@@ -430,12 +440,17 @@ fn copy(func: &mut Function, table: &mut Qbe, value: u64) {
         Type::Word,
         qbe::Instr::Extsb(table.prev()),
     );
+    let val_at_p = table.as_value();
     *table += 1;
+
     func.assign_instr(
         table.as_value(),
         Type::Word,
-        qbe::Instr::Add(add, table.prev()),
+        qbe::Instr::Add(val_at_offset, val_at_p),
     );
-    func.add_instr(qbe::Instr::Store(Type::Byte, storeb, table.as_value()));
+    let sum = table.as_value();
+    *table += 1;
+
+    func.add_instr(qbe::Instr::Store(Type::Byte, addr_offset, sum));
     *table += 1;
 }
