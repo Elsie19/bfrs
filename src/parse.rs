@@ -128,6 +128,7 @@ impl AddAssign for Instr {
 pub enum OptLevel {
     Aggressive,
     Peephole,
+    /// Basic optimizations, such as removing beginning loop comments.
     Basic,
 }
 
@@ -437,6 +438,42 @@ impl OptimizationPasses for Ir {
                 _ => {}
             }
         }
+
+        // For read clobbering, we remove reads where the value gets overwritten without
+        // side-effects happening to it.
+        let mut pointer = 0;
+        let mut cell_state: HashMap<isize, bool> = HashMap::new();
+
+        let mut new_ir = Vec::with_capacity(self.ir.len());
+
+        for instr in self.ir.drain(..) {
+            let mut skip = false;
+            match &instr {
+                Instr::IncPtr(n) => pointer += *n,
+                Instr::DecPtr(n) => pointer -= *n,
+                Instr::SetPtr(n) => pointer = *n,
+                Instr::Inc(_) | Instr::Dec(_) => {
+                    cell_state.insert(pointer, true);
+                }
+                Instr::Output | Instr::Clear | Instr::Jmp(_) => {
+                    cell_state.insert(pointer, false);
+                }
+                Instr::Input => {
+                    if cell_state.get(&pointer) == Some(&true) {
+                        skip = true;
+                    }
+
+                    cell_state.insert(pointer, false);
+                }
+                Instr::Copy(_) | Instr::ScanLeft | Instr::ScanRight | Instr::Comment(_) => {}
+            }
+
+            if !skip {
+                new_ir.push(instr);
+            }
+        }
+
+        self.ir = new_ir;
     }
 
     fn precompute(&mut self) {
