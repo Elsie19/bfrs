@@ -230,12 +230,6 @@ fn load_pointer_to_ssa(func: &mut Function, table: &mut Qbe, offset: Option<u64>
         qbe::Instr::Extsw(table.prev()),
     );
     *table += 1;
-    func.assign_instr(
-        table.as_value(),
-        Type::Long,
-        qbe::Instr::Mul(table.prev(), qbe::Value::Const(1)),
-    );
-    *table += 1;
     let back = table.as_value();
     func.assign_instr(
         table.as_value(),
@@ -269,12 +263,6 @@ fn load_pointer_to_ssa_without_extends(func: &mut Function, table: &mut Qbe) -> 
         table.as_value(),
         Type::Long,
         qbe::Instr::Extsw(table.prev()),
-    );
-    *table += 1;
-    func.assign_instr(
-        table.as_value(),
-        Type::Long,
-        qbe::Instr::Mul(table.prev(), qbe::Value::Const(1)),
     );
     *table += 1;
     let back = table.as_value();
@@ -335,12 +323,6 @@ fn clear(func: &mut Function, table: &mut Qbe) {
         table.as_value(),
         Type::Long,
         qbe::Instr::Extsw(table.prev()),
-    );
-    *table += 1;
-    func.assign_instr(
-        table.as_value(),
-        Type::Long,
-        qbe::Instr::Mul(table.prev(), qbe::Value::Const(1)),
     );
     *table += 1;
     func.assign_instr(
@@ -408,12 +390,6 @@ fn copy(func: &mut Function, table: &mut Qbe, value: u64) {
     func.assign_instr(
         table.as_value(),
         Type::Long,
-        qbe::Instr::Mul(table.prev(), qbe::Value::Const(1)),
-    );
-    *table += 1;
-    func.assign_instr(
-        table.as_value(),
-        Type::Long,
         qbe::Instr::Add(format_mem(), table.prev()),
     );
     let storeb = table.as_value();
@@ -441,12 +417,6 @@ fn copy(func: &mut Function, table: &mut Qbe, value: u64) {
         table.as_value(),
         Type::Long,
         qbe::Instr::Extsw(table.prev()),
-    );
-    *table += 1;
-    func.assign_instr(
-        table.as_value(),
-        Type::Long,
-        qbe::Instr::Mul(table.prev(), qbe::Value::Const(1)),
     );
     *table += 1;
     func.assign_instr(
