@@ -132,10 +132,10 @@ impl Target for Qbe {
 fn do_ir(func: &mut Function, table: &mut Qbe, ir: &[crate::parse::Instr]) {
     for instr in ir {
         match instr {
-            crate::parse::Instr::Inc(x) => inc(func, table, Op::Add, *x as u64),
-            crate::parse::Instr::Dec(x) => inc(func, table, Op::Sub, *x as u64),
-            crate::parse::Instr::IncPtr(x) => inc_ptr(func, table, Op::Add, *x as u64),
-            crate::parse::Instr::DecPtr(x) => inc_ptr(func, table, Op::Sub, *x as u64),
+            crate::parse::Instr::Inc(x) => inc(func, table, &Op::Add, *x as u64),
+            crate::parse::Instr::Dec(x) => inc(func, table, &Op::Sub, *x as u64),
+            crate::parse::Instr::IncPtr(x) => inc_ptr(func, table, &Op::Add, *x as u64),
+            crate::parse::Instr::DecPtr(x) => inc_ptr(func, table, &Op::Sub, *x as u64),
             crate::parse::Instr::Jmp(jmp) => {
                 let (condition, body, join) = table.cond();
                 func.add_block(condition.clone());
@@ -248,7 +248,7 @@ fn load_pointer_to_ssa_without_extends(func: &mut Function, table: &mut Qbe) -> 
     back
 }
 
-fn inc_ptr(func: &mut Function, table: &mut Qbe, value: Op, offset: u64) {
+fn inc_ptr(func: &mut Function, table: &mut Qbe, value: &Op, offset: u64) {
     func.assign_instr(
         table.as_value(),
         Type::Word,
@@ -271,7 +271,7 @@ fn inc_ptr(func: &mut Function, table: &mut Qbe, value: Op, offset: u64) {
     *table += 1;
 }
 
-fn inc(func: &mut Function, table: &mut Qbe, value: Op, offset: u64) {
+fn inc(func: &mut Function, table: &mut Qbe, value: &Op, offset: u64) {
     let back = load_pointer_to_ssa(func, table, None);
     func.assign_instr(
         table.as_value(),
