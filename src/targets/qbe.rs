@@ -1,0 +1,308 @@
+use std::{
+    collections::HashMap,
+    fmt::Display,
+    ops::{AddAssign, Sub},
+};
+
+use qbe::{DataDef, DataItem, Function, Linkage, Module, Type};
+
+use super::target_opt::Target;
+
+pub struct Qbe {
+    /// Pairs an arbitrary (compiler known) value to a start and end jump.
+    jump_table: HashMap<usize, (usize, usize)>,
+    pointer: usize,
+    ssa_ident: usize,
+}
+
+pub enum Op {
+    Add,
+    Sub,
+}
+
+impl Default for Qbe {
+    fn default() -> Self {
+        Self {
+            jump_table: HashMap::default(),
+            pointer: 1,
+            ssa_ident: 1,
+        }
+    }
+}
+
+impl AddAssign<usize> for Qbe {
+    fn add_assign(&mut self, rhs: usize) {
+        self.ssa_ident += rhs;
+    }
+}
+
+impl Sub<usize> for Qbe {
+    type Output = usize;
+    fn sub(self, rhs: usize) -> Self::Output {
+        self.ssa_ident - rhs
+    }
+}
+
+impl From<usize> for Qbe {
+    fn from(value: usize) -> Self {
+        Self {
+            ssa_ident: value,
+            ..Default::default()
+        }
+    }
+}
+
+impl Display for Qbe {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, ".{}", self.ssa_ident)
+    }
+}
+
+fn format_mem() -> qbe::Value {
+    qbe::Value::Global("mem".to_string())
+}
+
+impl Qbe {
+    /// Get pointer value.
+    pub fn pointer(&self) -> qbe::Value {
+        qbe::Value::Temporary(format!(".{}", self.pointer))
+    }
+
+    /// Get available ssa value.
+    pub fn as_value(&self) -> qbe::Value {
+        qbe::Value::Temporary(self.to_string())
+    }
+
+    pub fn prev(&self) -> qbe::Value {
+        qbe::Value::Temporary(format!(".{}", self.ssa_ident - 1))
+    }
+}
+
+impl Target for Qbe {
+    type InstrFormat = ();
+
+    fn from_ir(ir: crate::parse::Ir) -> String {
+        let mut table = Qbe::default();
+        let mut module = Module::new();
+        module.add_data(DataDef::new(
+            Linkage::public(),
+            "mem",
+            Some(1),
+            vec![
+                (Type::Byte, DataItem::Const(0)),
+                (Type::Zero, DataItem::Const(ir.tape_size as u64 - 1)),
+            ],
+        ));
+
+        let mut func = Function::new(Linkage::public(), "main", vec![], Some(Type::Word));
+        func.add_block("setup");
+
+        // Pointa (said as Mr. Zozin) time.
+
+        func.assign_instr(table.pointer(), Type::Long, qbe::Instr::Alloc4(4));
+        func.add_instr(qbe::Instr::Store(
+            Type::Word,
+            table.pointer(),
+            qbe::Value::Const(ir.pointer as u64),
+        ));
+
+        table += 1;
+
+        func.add_block("start");
+
+        for instr in ir {
+            match instr {
+                crate::parse::Instr::Inc(x) => inc(&mut func, &mut table, Op::Add, x as u64),
+                crate::parse::Instr::Dec(x) => inc(&mut func, &mut table, Op::Sub, x as u64),
+                crate::parse::Instr::IncPtr(x) => inc_ptr(&mut func, &mut table, Op::Add, x as u64),
+                crate::parse::Instr::DecPtr(x) => inc_ptr(&mut func, &mut table, Op::Sub, x as u64),
+                crate::parse::Instr::Jmp(jmp) => todo!(),
+                crate::parse::Instr::Input => input(&mut func, &mut table),
+                crate::parse::Instr::Output => output(&mut func, &mut table),
+                crate::parse::Instr::Clear => clear(&mut func, &mut table),
+                crate::parse::Instr::ScanLeft => todo!(),
+                crate::parse::Instr::ScanRight => todo!(),
+                crate::parse::Instr::Copy(x) => todo!(),
+                crate::parse::Instr::SetPtr(x) => set_pointer(&mut func, &mut table, x as u64),
+                crate::parse::Instr::Comment(_) => {}
+            }
+        }
+
+        func.add_instr(qbe::Instr::Ret(Some(qbe::Value::Const(0))));
+
+        module.add_function(func);
+
+        module.to_string()
+    }
+
+    fn format_instr(instr: crate::parse::Instr) -> Self::InstrFormat {}
+}
+
+fn load_pointer_to_ssa(func: &mut Function, table: &mut Qbe) -> qbe::Value {
+    func.assign_instr(
+        table.as_value(),
+        Type::Word,
+        qbe::Instr::Load(Type::Word, table.pointer()),
+    );
+    *table += 1;
+    func.assign_instr(
+        table.as_value(),
+        Type::Long,
+        qbe::Instr::Extsw(table.prev()),
+    );
+    *table += 1;
+    func.assign_instr(
+        table.as_value(),
+        Type::Long,
+        qbe::Instr::Mul(table.prev(), qbe::Value::Const(1)),
+    );
+    *table += 1;
+    let back = table.as_value();
+    func.assign_instr(
+        table.as_value(),
+        Type::Long,
+        qbe::Instr::Add(format_mem(), table.prev()),
+    );
+    *table += 1;
+    func.assign_instr(
+        table.as_value(),
+        Type::Word,
+        qbe::Instr::Load(Type::SignedByte, table.prev()),
+    );
+    *table += 1;
+    func.assign_instr(
+        table.as_value(),
+        Type::Word,
+        qbe::Instr::Extsb(table.prev()),
+    );
+    *table += 1;
+    back
+}
+
+fn load_pointer_to_ssa_without_extends(func: &mut Function, table: &mut Qbe) -> qbe::Value {
+    func.assign_instr(
+        table.as_value(),
+        Type::Word,
+        qbe::Instr::Load(Type::Word, table.pointer()),
+    );
+    *table += 1;
+    func.assign_instr(
+        table.as_value(),
+        Type::Long,
+        qbe::Instr::Extsw(table.prev()),
+    );
+    *table += 1;
+    func.assign_instr(
+        table.as_value(),
+        Type::Long,
+        qbe::Instr::Mul(table.prev(), qbe::Value::Const(1)),
+    );
+    *table += 1;
+    let back = table.as_value();
+    func.assign_instr(
+        table.as_value(),
+        Type::Long,
+        qbe::Instr::Add(format_mem(), table.prev()),
+    );
+    *table += 1;
+    back
+}
+
+fn inc_ptr(func: &mut Function, table: &mut Qbe, value: Op, offset: u64) {
+    func.assign_instr(
+        table.as_value(),
+        Type::Word,
+        qbe::Instr::Load(Type::Word, table.pointer()),
+    );
+    *table += 1;
+    func.assign_instr(
+        table.as_value(),
+        Type::Word,
+        match value {
+            Op::Add => qbe::Instr::Add(table.prev(), qbe::Value::Const(offset)),
+            Op::Sub => qbe::Instr::Sub(table.prev(), qbe::Value::Const(offset)),
+        },
+    );
+    func.add_instr(qbe::Instr::Store(
+        Type::Word,
+        table.pointer(),
+        table.as_value(),
+    ));
+    *table += 1;
+}
+
+fn inc(func: &mut Function, table: &mut Qbe, value: Op, offset: u64) {
+    let back = load_pointer_to_ssa(func, table);
+    func.assign_instr(
+        table.as_value(),
+        Type::Word,
+        match value {
+            Op::Add => qbe::Instr::Add(table.prev(), qbe::Value::Const(offset)),
+            Op::Sub => qbe::Instr::Sub(table.prev(), qbe::Value::Const(offset)),
+        },
+    );
+    *table += 1;
+    func.add_instr(qbe::Instr::Store(Type::Byte, back, table.prev()));
+}
+
+fn clear(func: &mut Function, table: &mut Qbe) {
+    func.assign_instr(
+        table.as_value(),
+        Type::Word,
+        qbe::Instr::Load(Type::Word, table.pointer()),
+    );
+    *table += 1;
+    func.assign_instr(
+        table.as_value(),
+        Type::Long,
+        qbe::Instr::Extsw(table.prev()),
+    );
+    *table += 1;
+    func.assign_instr(
+        table.as_value(),
+        Type::Long,
+        qbe::Instr::Mul(table.prev(), qbe::Value::Const(1)),
+    );
+    *table += 1;
+    func.assign_instr(
+        table.as_value(),
+        Type::Long,
+        qbe::Instr::Add(format_mem(), table.prev()),
+    );
+    func.add_instr(qbe::Instr::Store(
+        Type::Byte,
+        table.as_value(),
+        qbe::Value::Const(0),
+    ));
+    *table += 1;
+}
+
+fn set_pointer(func: &mut Function, table: &mut Qbe, value: u64) {
+    func.add_instr(qbe::Instr::Store(
+        Type::Word,
+        table.pointer(),
+        qbe::Value::Const(value),
+    ));
+}
+
+fn output(func: &mut Function, table: &mut Qbe) {
+    load_pointer_to_ssa(func, table);
+    func.assign_instr(
+        table.as_value(),
+        Type::Word,
+        qbe::Instr::Call("putchar".into(), vec![(Type::Word, table.prev())], None),
+    );
+}
+
+fn input(func: &mut Function, table: &mut Qbe) {
+    func.assign_instr(
+        table.as_value(),
+        Type::Word,
+        qbe::Instr::Call("getchar".into(), vec![], None),
+    );
+    let back = table.as_value();
+    *table += 1;
+    load_pointer_to_ssa_without_extends(func, table);
+    func.add_instr(qbe::Instr::Store(Type::Byte, table.prev(), back));
+    *table += 1;
+}

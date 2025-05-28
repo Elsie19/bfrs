@@ -1,3 +1,4 @@
+use clap::ValueEnum;
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::ops::AddAssign;
@@ -116,11 +117,32 @@ impl AddAssign for Instr {
     }
 }
 
-#[derive(Debug, Ord, PartialOrd, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq, Clone, Copy, ValueEnum)]
 pub enum OptLevel {
     Aggressive,
     Peephole,
     Basic,
+}
+
+impl PartialOrd for OptLevel {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for OptLevel {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        use OptLevel::*;
+        match (self, other) {
+            (Basic, Basic) => std::cmp::Ordering::Equal,
+            (Basic, _) => std::cmp::Ordering::Less,
+            (Peephole, Basic) => std::cmp::Ordering::Greater,
+            (Peephole, Peephole) => std::cmp::Ordering::Equal,
+            (Peephole, Aggressive) => std::cmp::Ordering::Less,
+            (Aggressive, Aggressive) => std::cmp::Ordering::Equal,
+            (Aggressive, _) => std::cmp::Ordering::Greater,
+        }
+    }
 }
 
 pub trait OptimizationPasses {
@@ -145,13 +167,19 @@ pub trait OptimizationPasses {
     /// ok).
     fn precompute(&mut self);
 
-    fn optimize(&mut self, _opt_level: OptLevel) {
-        self.strip_beginning_bracket_comments();
-        self.clear_loops();
-        self.contraction();
-        self.flatten_copy_loops();
-        self.clear_dead_sideeffects();
-        self.precompute();
+    fn optimize(&mut self, opt_level: OptLevel) {
+        if opt_level <= OptLevel::Basic {
+            self.strip_beginning_bracket_comments();
+        }
+        if opt_level >= OptLevel::Peephole {
+            self.clear_loops();
+            self.contraction();
+        }
+        if opt_level >= OptLevel::Aggressive {
+            self.flatten_copy_loops();
+            self.clear_dead_sideeffects();
+            // self.precompute();
+        }
     }
 }
 

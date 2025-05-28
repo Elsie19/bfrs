@@ -4,6 +4,8 @@ use crate::parse::Instr;
 pub struct C {}
 
 impl Target for C {
+    type InstrFormat = String;
+
     fn from_ir(ir: crate::parse::Ir) -> String {
         format!(
             "#define _GNU_SOURCE
@@ -22,7 +24,7 @@ int p = {};
         )
     }
 
-    fn format_instr(instr: crate::parse::Instr) -> String {
+    fn format_instr(instr: crate::parse::Instr) -> Self::InstrFormat {
         match instr {
             Instr::Comment(comment) => format!("// {comment}\n"),
             Instr::Inc(x) => format!("mem[p] += {x};\n"),
