@@ -239,14 +239,8 @@ fn load_pointer_to_ssa(func: &mut Function, table: &mut Qbe, offset: Option<u64>
     *table += 1;
     func.assign_instr(
         table.as_value(),
-        Type::Word,
-        qbe::Instr::Load(Type::SignedByte, table.prev()),
-    );
-    *table += 1;
-    func.assign_instr(
-        table.as_value(),
-        Type::Word,
-        qbe::Instr::Extsb(table.prev()),
+        Type::Byte,
+        qbe::Instr::Load(Type::UnsignedByte, table.prev()),
     );
     *table += 1;
     back
