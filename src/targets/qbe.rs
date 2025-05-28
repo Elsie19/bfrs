@@ -1,5 +1,4 @@
 use std::{
-    collections::HashMap,
     fmt::Display,
     ops::{AddAssign, Sub},
 };
@@ -9,10 +8,9 @@ use qbe::{DataDef, DataItem, Function, Linkage, Module, Type};
 use super::target_opt::Target;
 
 pub struct Qbe {
-    /// Pairs an arbitrary (compiler known) value to a start and end jump.
-    jump_table: HashMap<usize, (usize, usize)>,
     pointer: usize,
     ssa_ident: usize,
+    loop_val: usize,
 }
 
 pub enum Op {
@@ -23,9 +21,9 @@ pub enum Op {
 impl Default for Qbe {
     fn default() -> Self {
         Self {
-            jump_table: HashMap::default(),
             pointer: 1,
             ssa_ident: 1,
+            loop_val: 1,
         }
     }
 }
@@ -76,6 +74,16 @@ impl Qbe {
     pub fn prev(&self) -> qbe::Value {
         qbe::Value::Temporary(format!(".{}", self.ssa_ident - 1))
     }
+
+    pub fn cond(&mut self) -> (String, String, String) {
+        let out = (
+            format!("condition.{}", self.loop_val),
+            format!("body.{}", self.loop_val),
+            format!("join.{}", self.loop_val),
+        );
+        self.loop_val += 1;
+        out
+    }
 }
 
 impl Target for Qbe {
@@ -110,23 +118,7 @@ impl Target for Qbe {
 
         func.add_block("start");
 
-        for instr in ir {
-            match instr {
-                crate::parse::Instr::Inc(x) => inc(&mut func, &mut table, Op::Add, x as u64),
-                crate::parse::Instr::Dec(x) => inc(&mut func, &mut table, Op::Sub, x as u64),
-                crate::parse::Instr::IncPtr(x) => inc_ptr(&mut func, &mut table, Op::Add, x as u64),
-                crate::parse::Instr::DecPtr(x) => inc_ptr(&mut func, &mut table, Op::Sub, x as u64),
-                crate::parse::Instr::Jmp(jmp) => todo!(),
-                crate::parse::Instr::Input => input(&mut func, &mut table),
-                crate::parse::Instr::Output => output(&mut func, &mut table),
-                crate::parse::Instr::Clear => clear(&mut func, &mut table),
-                crate::parse::Instr::ScanLeft => todo!(),
-                crate::parse::Instr::ScanRight => todo!(),
-                crate::parse::Instr::Copy(x) => todo!(),
-                crate::parse::Instr::SetPtr(x) => set_pointer(&mut func, &mut table, x as u64),
-                crate::parse::Instr::Comment(_) => {}
-            }
-        }
+        do_ir(&mut func, &mut table, ir.into_iter().as_slice());
 
         func.add_instr(qbe::Instr::Ret(Some(qbe::Value::Const(0))));
 
@@ -138,13 +130,50 @@ impl Target for Qbe {
     fn format_instr(instr: crate::parse::Instr) -> Self::InstrFormat {}
 }
 
-fn load_pointer_to_ssa(func: &mut Function, table: &mut Qbe) -> qbe::Value {
+fn do_ir(func: &mut Function, table: &mut Qbe, ir: &[crate::parse::Instr]) {
+    for instr in ir {
+        match instr {
+            crate::parse::Instr::Inc(x) => inc(func, table, Op::Add, *x as u64),
+            crate::parse::Instr::Dec(x) => inc(func, table, Op::Sub, *x as u64),
+            crate::parse::Instr::IncPtr(x) => inc_ptr(func, table, Op::Add, *x as u64),
+            crate::parse::Instr::DecPtr(x) => inc_ptr(func, table, Op::Sub, *x as u64),
+            crate::parse::Instr::Jmp(jmp) => {
+                let (condition, body, join) = table.cond();
+                func.add_block(condition.clone());
+                load_pointer_to_ssa(func, table, None);
+                func.add_instr(qbe::Instr::Jnz(table.prev(), body.clone(), join.clone()));
+                func.add_block(body);
+                do_ir(func, table, jmp);
+                func.add_instr(qbe::Instr::Jmp(condition));
+                func.add_block(join);
+            }
+            crate::parse::Instr::Input => input(func, table),
+            crate::parse::Instr::Output => output(func, table),
+            crate::parse::Instr::Clear => clear(func, table),
+            crate::parse::Instr::ScanLeft => todo!(),
+            crate::parse::Instr::ScanRight => todo!(),
+            crate::parse::Instr::Copy(x) => copy(func, table, *x as u64),
+            crate::parse::Instr::SetPtr(x) => set_pointer(func, table, *x as u64),
+            crate::parse::Instr::Comment(_) => {}
+        }
+    }
+}
+
+fn load_pointer_to_ssa(func: &mut Function, table: &mut Qbe, offset: Option<u64>) -> qbe::Value {
     func.assign_instr(
         table.as_value(),
         Type::Word,
         qbe::Instr::Load(Type::Word, table.pointer()),
     );
     *table += 1;
+    if let Some(offset) = offset {
+        func.assign_instr(
+            table.as_value(),
+            Type::Long,
+            qbe::Instr::Add(qbe::Value::Const(offset), table.prev()),
+        );
+        *table += 1;
+    }
     func.assign_instr(
         table.as_value(),
         Type::Long,
@@ -232,7 +261,7 @@ fn inc_ptr(func: &mut Function, table: &mut Qbe, value: Op, offset: u64) {
 }
 
 fn inc(func: &mut Function, table: &mut Qbe, value: Op, offset: u64) {
-    let back = load_pointer_to_ssa(func, table);
+    let back = load_pointer_to_ssa(func, table, None);
     func.assign_instr(
         table.as_value(),
         Type::Word,
@@ -286,7 +315,7 @@ fn set_pointer(func: &mut Function, table: &mut Qbe, value: u64) {
 }
 
 fn output(func: &mut Function, table: &mut Qbe) {
-    load_pointer_to_ssa(func, table);
+    load_pointer_to_ssa(func, table, None);
     func.assign_instr(
         table.as_value(),
         Type::Word,
@@ -304,5 +333,17 @@ fn input(func: &mut Function, table: &mut Qbe) {
     *table += 1;
     load_pointer_to_ssa_without_extends(func, table);
     func.add_instr(qbe::Instr::Store(Type::Byte, table.prev(), back));
+    *table += 1;
+}
+
+fn copy(func: &mut Function, table: &mut Qbe, value: u64) {
+    // Load with offset.
+    let mem_offset = load_pointer_to_ssa(func, table, Some(value));
+    let pointer = load_pointer_to_ssa(func, table, None);
+    func.assign_instr(
+        table.as_value(),
+        Type::Word,
+        qbe::Instr::Add(mem_offset, pointer),
+    );
     *table += 1;
 }
