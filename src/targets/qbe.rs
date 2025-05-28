@@ -106,7 +106,6 @@ impl Target for Qbe {
         func.add_block("setup");
 
         // Pointa (said as Mr. Zozin) time.
-
         func.assign_instr(table.pointer(), Type::Long, qbe::Instr::Alloc4(4));
         func.add_instr(qbe::Instr::Store(
             Type::Word,
@@ -150,8 +149,20 @@ fn do_ir(func: &mut Function, table: &mut Qbe, ir: &[crate::parse::Instr]) {
             crate::parse::Instr::Input => input(func, table),
             crate::parse::Instr::Output => output(func, table),
             crate::parse::Instr::Clear => clear(func, table),
-            crate::parse::Instr::ScanLeft => todo!(),
-            crate::parse::Instr::ScanRight => todo!(),
+            crate::parse::Instr::ScanLeft => do_ir(
+                func,
+                table,
+                &[crate::parse::Instr::Jmp(vec![crate::parse::Instr::DecPtr(
+                    1,
+                )])],
+            ),
+            crate::parse::Instr::ScanRight => do_ir(
+                func,
+                table,
+                &[crate::parse::Instr::Jmp(vec![crate::parse::Instr::IncPtr(
+                    1,
+                )])],
+            ),
             crate::parse::Instr::Copy(x) => copy(func, table, *x as u64),
             crate::parse::Instr::SetPtr(x) => set_pointer(func, table, *x as u64),
             crate::parse::Instr::Comment(_) => {}
@@ -170,7 +181,7 @@ fn load_pointer_to_ssa(func: &mut Function, table: &mut Qbe, offset: Option<u64>
         func.assign_instr(
             table.as_value(),
             Type::Long,
-            qbe::Instr::Add(qbe::Value::Const(offset), table.prev()),
+            qbe::Instr::Add(table.prev(), qbe::Value::Const(offset)),
         );
         *table += 1;
     }
@@ -337,13 +348,91 @@ fn input(func: &mut Function, table: &mut Qbe) {
 }
 
 fn copy(func: &mut Function, table: &mut Qbe, value: u64) {
-    // Load with offset.
-    let mem_offset = load_pointer_to_ssa(func, table, Some(value));
-    let pointer = load_pointer_to_ssa(func, table, None);
     func.assign_instr(
         table.as_value(),
         Type::Word,
-        qbe::Instr::Add(mem_offset, pointer),
+        qbe::Instr::Load(Type::Word, table.pointer()),
     );
+    *table += 1;
+    func.assign_instr(
+        table.as_value(),
+        Type::Word,
+        qbe::Instr::Add(table.prev(), qbe::Value::Const(value)),
+    );
+    *table += 1;
+    func.assign_instr(
+        table.as_value(),
+        Type::Long,
+        qbe::Instr::Extsw(table.prev()),
+    );
+    *table += 1;
+    func.assign_instr(
+        table.as_value(),
+        Type::Long,
+        qbe::Instr::Mul(table.prev(), qbe::Value::Const(1)),
+    );
+    *table += 1;
+    func.assign_instr(
+        table.as_value(),
+        Type::Long,
+        qbe::Instr::Add(format_mem(), table.prev()),
+    );
+    let storeb = table.as_value();
+    *table += 1;
+    func.assign_instr(
+        table.as_value(),
+        Type::Word,
+        qbe::Instr::Load(Type::SignedByte, storeb.clone()),
+    );
+    *table += 1;
+    func.assign_instr(
+        table.as_value(),
+        Type::Word,
+        qbe::Instr::Extsb(table.prev()),
+    );
+    let add = table.as_value();
+    *table += 1;
+    func.assign_instr(
+        table.as_value(),
+        Type::Word,
+        qbe::Instr::Load(Type::Word, table.pointer()),
+    );
+    *table += 1;
+    func.assign_instr(
+        table.as_value(),
+        Type::Long,
+        qbe::Instr::Extsw(table.prev()),
+    );
+    *table += 1;
+    func.assign_instr(
+        table.as_value(),
+        Type::Long,
+        qbe::Instr::Mul(table.prev(), qbe::Value::Const(1)),
+    );
+    *table += 1;
+    func.assign_instr(
+        table.as_value(),
+        Type::Long,
+        qbe::Instr::Add(format_mem(), table.prev()),
+    );
+    *table += 1;
+    func.assign_instr(
+        table.as_value(),
+        Type::Word,
+        qbe::Instr::Load(Type::SignedByte, table.prev()),
+    );
+    *table += 1;
+    func.assign_instr(
+        table.as_value(),
+        Type::Word,
+        qbe::Instr::Extsb(table.prev()),
+    );
+    *table += 1;
+    func.assign_instr(
+        table.as_value(),
+        Type::Word,
+        qbe::Instr::Add(add, table.prev()),
+    );
+    func.add_instr(qbe::Instr::Store(Type::Byte, storeb, table.as_value()));
     *table += 1;
 }
