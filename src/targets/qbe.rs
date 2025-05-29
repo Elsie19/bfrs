@@ -146,6 +146,24 @@ impl Target for Qbe {
 
         func.add_block("start");
 
+        // Check if we have precomputed text.
+        if ir.machine.stdout.is_some() {
+            module.add_data(DataDef::new(
+                Linkage::private(),
+                "fmt",
+                None,
+                vec![
+                    (Type::Byte, DataItem::Str(ir.machine.escaped_string_once())),
+                    (Type::Byte, DataItem::Const(0)),
+                ],
+            ));
+            func.add_instr(qbe::Instr::Call(
+                "printf".into(),
+                vec![(Type::Long, qbe::Value::Global("fmt".into()))],
+                None,
+            ));
+        }
+
         do_ir(&mut func, &mut table, ir.into_iter().as_slice());
 
         func.add_instr(qbe::Instr::Ret(Some(qbe::Value::Const(0))));
