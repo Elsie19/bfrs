@@ -13,10 +13,12 @@ pub struct Machine {
     pub tape: Box<[u8]>,
     /// Collected stdout, useful for programs that don't take input.
     pub stdout: Option<Vec<String>>,
+    /// Is the program completely computable at compile-time?
     pub complete: bool,
 }
 
 impl Machine {
+    /// Create a new machine with a tape size.
     pub fn new(length: usize) -> Self {
         Self {
             pointer: 0,
@@ -52,6 +54,7 @@ impl Machine {
             .collect()
     }
 
+    /// Run until condition is met and return the rest of the instructions that follow the condition.
     pub fn run_until<F>(&mut self, instructions: &[Instr], mut here: F) -> Vec<Instr>
     where
         F: FnMut(&Instr) -> bool,
@@ -68,6 +71,7 @@ impl Machine {
         vec![]
     }
 
+    /// Run a single instruction.
     fn run_instruction(&mut self, instr: &Instr) {
         match instr {
             Instr::IncPtr(n) => {
@@ -95,8 +99,8 @@ impl Machine {
             }
             Instr::Jmp(loop_body) => {
                 while self.tape[self.pointer] != 0 {
-                    for instr in loop_body.clone() {
-                        self.run_instruction(&instr);
+                    for instr in loop_body {
+                        self.run_instruction(instr);
                     }
                 }
             }

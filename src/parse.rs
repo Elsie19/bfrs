@@ -165,6 +165,7 @@ impl Ord for OptLevel {
     }
 }
 
+/// Optimization passes for [`Vec<Instr>`].
 pub trait OptimizationPasses {
     /// Loops that are the very first instruction in a brainfuck program are useless, and usually
     /// used for comments, so we can strip those.
@@ -509,23 +510,41 @@ impl OptimizationPasses for Ir {
 
     fn optimize(&mut self, opt_level: OptLevel) {
         if opt_level >= OptLevel::Basic {
+            print!("[>]: Stripping comments [{}->", self.length());
             self.strip_beginning_bracket_comments();
+            println!("{}]", self.length());
         }
         if opt_level >= OptLevel::Peephole {
+            print!(
+                "[>]: Replacing zeroing loops with constants [{}->",
+                self.length()
+            );
             self.clear_loops();
+            println!("{}]", self.length());
 
+            print!("[>]: Contracting alike operations [{}->", self.length());
             self.contraction();
+            println!("{}]", self.length());
         }
         if opt_level >= OptLevel::Aggressive {
             // self.flatten_copy_loops();
-            self.clear_dead_sideeffects();
 
+            print!(
+                "[>]: Clearing dead code and side effects [{}->",
+                self.length()
+            );
+            self.clear_dead_sideeffects();
+            println!("{}]", self.length());
+
+            print!("[>]: Precomputing operations [{}->", self.length());
             self.precompute();
+            println!("{}]", self.length());
         }
     }
 }
 
 impl Ir {
+    /// Get length of instructions.
     pub fn length(&self) -> usize {
         fn count(instrs: &[Instr]) -> usize {
             instrs
