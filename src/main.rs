@@ -1,6 +1,12 @@
+//! A stupidly optimized Brainfuck compiler targeting native and C code generation.
+
+/// Parse user arguments.
 mod args;
+/// Internal Brainfuck interpreter.
 mod machine;
+/// Parse Brainfuck.
 mod parse;
+/// Output targets.
 mod targets;
 
 use std::fs::{self, File};
