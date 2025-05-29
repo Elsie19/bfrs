@@ -6,6 +6,7 @@ use std::{
 use qbe::{DataDef, DataItem, Function, Linkage, Module, Type};
 
 use super::target_opt::Target;
+use bf::{instructions::Instr, ir::Ir};
 
 pub struct Qbe {
     pointer: usize,
@@ -114,7 +115,7 @@ impl Qbe {
 impl Target for Qbe {
     type InstrFormat = ();
 
-    fn from_ir(ir: crate::parse::Ir) -> String {
+    fn from_ir(ir: Ir) -> String {
         if ir.machine.complete {
             return Self::from_stdout(&ir.machine.escaped_string_once());
         }
@@ -173,41 +174,41 @@ impl Target for Qbe {
         module.to_string()
     }
 
-    fn format_instr(_instr: crate::parse::Instr) -> Self::InstrFormat {}
+    fn format_instr(_instr: Instr) -> Self::InstrFormat {}
 }
 
-fn do_ir(func: &mut Function, table: &mut Qbe, ir: &[crate::parse::Instr]) {
+fn do_ir(func: &mut Function, table: &mut Qbe, ir: &[Instr]) {
     for instr in ir {
         match instr {
-            crate::parse::Instr::Inc(x) => {
+            Instr::Inc(x) => {
                 func.blocks
                     .last_mut()
                     .unwrap()
                     .add_comment(format!("Inc({x})"));
                 inc(func, table, &Op::Add, *x as u64);
             }
-            crate::parse::Instr::Dec(x) => {
+            Instr::Dec(x) => {
                 func.blocks
                     .last_mut()
                     .unwrap()
                     .add_comment(format!("Dec({x})"));
                 inc(func, table, &Op::Sub, *x as u64);
             }
-            crate::parse::Instr::IncPtr(x) => {
+            Instr::IncPtr(x) => {
                 func.blocks
                     .last_mut()
                     .unwrap()
                     .add_comment(format!("IncPtr({x})"));
                 inc_ptr(func, table, &Op::Add, *x as u64);
             }
-            crate::parse::Instr::DecPtr(x) => {
+            Instr::DecPtr(x) => {
                 func.blocks
                     .last_mut()
                     .unwrap()
                     .add_comment(format!("DecPtr({x})"));
                 inc_ptr(func, table, &Op::Sub, *x as u64);
             }
-            crate::parse::Instr::Jmp(jmp) => {
+            Instr::Jmp(jmp) => {
                 let (condition, body, join) = table.cond();
                 func.add_block(condition.clone());
                 load_pointer_to_ssa(func, table, None);
@@ -217,41 +218,29 @@ fn do_ir(func: &mut Function, table: &mut Qbe, ir: &[crate::parse::Instr]) {
                 func.add_instr(qbe::Instr::Jmp(condition));
                 func.add_block(join);
             }
-            crate::parse::Instr::Input => {
+            Instr::Input => {
                 func.blocks.last_mut().unwrap().add_comment("Input()");
                 input(func, table);
             }
-            crate::parse::Instr::Output => {
+            Instr::Output => {
                 func.blocks.last_mut().unwrap().add_comment("Output()");
                 output(func, table);
             }
-            crate::parse::Instr::Clear => {
+            Instr::Clear => {
                 func.blocks.last_mut().unwrap().add_comment("Clear()");
                 clear(func, table);
             }
-            crate::parse::Instr::ScanLeft => do_ir(
-                func,
-                table,
-                &[crate::parse::Instr::Jmp(vec![crate::parse::Instr::DecPtr(
-                    1,
-                )])],
-            ),
-            crate::parse::Instr::ScanRight => do_ir(
-                func,
-                table,
-                &[crate::parse::Instr::Jmp(vec![crate::parse::Instr::IncPtr(
-                    1,
-                )])],
-            ),
-            crate::parse::Instr::Copy(x) => {
+            Instr::ScanLeft => do_ir(func, table, &[Instr::Jmp(vec![Instr::DecPtr(1)])]),
+            Instr::ScanRight => do_ir(func, table, &[Instr::Jmp(vec![Instr::IncPtr(1)])]),
+            Instr::Copy(x) => {
                 func.blocks
                     .last_mut()
                     .unwrap()
                     .add_comment(format!("Copy({x})"));
                 copy(func, table, *x as i64);
             }
-            crate::parse::Instr::SetPtr(x) => set_pointer(func, table, *x as u64),
-            crate::parse::Instr::Comment(_) => {}
+            Instr::SetPtr(x) => set_pointer(func, table, *x as u64),
+            Instr::Comment(_) => {}
         }
     }
 }

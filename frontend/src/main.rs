@@ -2,10 +2,6 @@
 
 /// Parse user arguments.
 mod args;
-/// Internal Brainfuck interpreter.
-mod machine;
-/// Parse Brainfuck.
-mod parse;
 /// Output targets.
 mod targets;
 
@@ -13,9 +9,10 @@ use std::fs::{self, File};
 use std::io::Write;
 
 use args::{Args, Target as CompTarget};
+use bf::ir::Ir;
+use bf::opt::OptimizationPasses;
 use clap::Parser;
 use cmd_lib::run_cmd;
-use parse::{Ir, OptimizationPasses};
 use targets::{c::C, ir::Ir as TargetIr, qbe::Qbe, target_opt::Target};
 
 fn main() -> anyhow::Result<()> {
@@ -25,7 +22,7 @@ fn main() -> anyhow::Result<()> {
 
     let prog_name = args.file.file_stem().unwrap().to_str().unwrap();
 
-    ir.optimize(args.opt_level);
+    ir.optimize(args.opt_level.into());
 
     let platform_ir = match args.target {
         CompTarget::C => C::from_ir(ir),

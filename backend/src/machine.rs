@@ -1,4 +1,4 @@
-use crate::parse::Instr;
+use crate::instructions::Instr;
 
 /// A brainfuck interpreter.
 ///

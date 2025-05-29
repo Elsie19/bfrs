@@ -1,4 +1,5 @@
-use crate::parse::{Instr, Ir};
+use bf::instructions::Instr;
+use bf::ir::Ir;
 
 pub trait Target {
     type InstrFormat;

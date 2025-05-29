@@ -1,5 +1,5 @@
 use super::target_opt::Target;
-use crate::parse::Instr;
+use bf::{instructions::Instr, ir::Ir};
 use genco::{
     prelude::*,
     tokens::{ItemStr, from_fn, static_literal},
@@ -10,11 +10,9 @@ pub struct C {}
 impl Target for C {
     type InstrFormat = ();
 
-    fn from_ir(ir: crate::parse::Ir) -> String {
+    fn from_ir(ir: Ir) -> String {
         let mut string = String::from("#define _GNU_SOURCE\n");
         let printf = &c::include_system("stdio.h", "printf");
-        let memchr = &c::include_system("string.h", "memchr");
-        let memrchr = &c::include_system("string.h", "memrchr");
         let memcpy = &c::include_system("string.h", "memcpy");
 
         let tape_size = ir.tape_size;
@@ -59,13 +57,15 @@ impl Target for C {
         string
     }
 
-    fn format_instr(_instr: crate::parse::Instr) -> Self::InstrFormat {}
+    fn format_instr(_instr: Instr) -> Self::InstrFormat {}
 }
 
 impl C {
     fn emit_instrs(tokens: &mut c::Tokens, body: Vec<Instr>) {
         let putchar = &c::include_system("stdio.h", "putchar");
         let getchar = &c::include_system("stdio.h", "getchar");
+        let memchr = &c::include_system("string.h", "memchr");
+        let memrchr = &c::include_system("string.h", "memrchr");
         for instr in body {
             match instr {
                 Instr::Inc(x) => quote_in!(*tokens => mem[p] += $x;$['\r']),
@@ -78,10 +78,10 @@ impl C {
                 Instr::Clear => quote_in!(*tokens => mem[p] = 0;$['\r']),
                 Instr::Copy(offset) => quote_in!(*tokens => mem[p + $offset] += mem[p];$['\r']),
                 Instr::ScanLeft => {
-                    quote_in!(*tokens => p -= (long)((void *)(mem + p) - memrchr(mem, 0, p + 1));$['\r'])
+                    quote_in!(*tokens => p -= (long)((void *)(mem + p) - $memrchr(mem, 0, p + 1));$['\r'])
                 }
                 Instr::ScanRight => {
-                    quote_in!(*tokens => p += (long)(memchr(mem + p, 0, sizeof(mem)) - (void *)(mem + p));$['\r'])
+                    quote_in!(*tokens => p += (long)($memchr(mem + p, 0, sizeof(mem)) - (void *)(mem + p));$['\r'])
                 }
                 Instr::Comment(_) => (),
                 Instr::Jmp(nested) => {

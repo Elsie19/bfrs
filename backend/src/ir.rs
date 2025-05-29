@@ -1,14 +1,13 @@
-use clap::ValueEnum;
 use std::collections::HashMap;
 use std::fmt::Debug;
-use std::ops::AddAssign;
 use std::str::FromStr;
 
 use pest_consume::Parser;
-
 use pest_consume::match_nodes;
 
-use crate::machine::Machine;
+use crate::opt::OptLevel;
+use crate::opt::OptimizationPasses;
+use crate::{instructions::Instr, machine::Machine};
 
 #[derive(Parser)]
 #[grammar = "instructions.pest"]
@@ -41,159 +40,12 @@ impl Debug for Ir {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Instr {
-    /// `>`
-    IncPtr(isize),
-    /// `<`
-    DecPtr(isize),
-    /// `+`
-    Inc(isize),
-    /// `-`
-    Dec(isize),
-    /// `.`
-    Output,
-    /// `,`
-    Input,
-    /// `[]`
-    Jmp(Vec<Instr>),
+impl IntoIterator for Ir {
+    type Item = Instr;
+    type IntoIter = std::vec::IntoIter<Self::Item>;
 
-    // Specialized optimization instructions
-    /// `[+]`/`[-]`
-    Clear,
-    /// Copy instruction.
-    Copy(isize),
-    /// `[>]`
-    ScanRight,
-    /// `[<]`
-    ScanLeft,
-    SetPtr(isize),
-    Comment(String),
-}
-
-impl Instr {
-    pub fn has_pure(&self) -> bool {
-        match self {
-            Self::Jmp(jmp) => jmp.iter().all(Instr::has_pure),
-            Self::Input | Self::Output => false,
-            _ => true,
-        }
-    }
-
-    pub fn has_pure_with_output(&self) -> bool {
-        match self {
-            Self::Jmp(jmp) => jmp.iter().all(Instr::has_pure_with_output),
-            Self::Input => false,
-            _ => true,
-        }
-    }
-}
-
-impl AddAssign for Instr {
-    fn add_assign(&mut self, rhs: Self) {
-        match (&self, rhs) {
-            (Self::IncPtr(lhs), Self::IncPtr(rhs)) => *self = Self::IncPtr(*lhs + rhs),
-            // IncPtr(1) + DecPtr(2) = DecPtr(1)
-            (Self::IncPtr(lhs), Self::DecPtr(rhs)) => {
-                let out = lhs + -rhs;
-                *self = if out < 0 {
-                    Self::DecPtr(out.abs())
-                } else {
-                    Self::IncPtr(out)
-                }
-            }
-            (Self::DecPtr(lhs), Self::DecPtr(rhs)) => *self = Self::DecPtr(*lhs + rhs),
-
-            // DecPtr(1) + IncPtr(2) = IncPtr(1)
-            (Self::DecPtr(lhs), Self::IncPtr(rhs)) => {
-                let out = -lhs + rhs;
-                *self = if out > 0 {
-                    Self::IncPtr(out)
-                } else {
-                    Self::DecPtr(out.abs())
-                }
-            }
-            (Self::Inc(lhs), Self::Inc(rhs)) => *self = Self::Inc(*lhs + rhs),
-            (Self::Inc(lhs), Self::Dec(rhs)) => {
-                let out = lhs + -rhs;
-                *self = if out < 0 {
-                    Self::Dec(out.abs())
-                } else {
-                    Self::Inc(out)
-                }
-            }
-            (Self::Dec(lhs), Self::Dec(rhs)) => *self = Self::Dec(*lhs + rhs),
-            (Self::Dec(lhs), Self::Inc(rhs)) => {
-                let out = -lhs + rhs;
-                *self = if out > 0 {
-                    Self::Inc(out)
-                } else {
-                    Self::Dec(out.abs())
-                }
-            }
-            _ => {}
-        }
-    }
-}
-
-#[derive(Debug, PartialEq, Eq, Clone, Copy, ValueEnum)]
-pub enum OptLevel {
-    Aggressive,
-    Peephole,
-    /// Basic optimizations, such as removing beginning loop comments.
-    Basic,
-}
-
-impl PartialOrd for OptLevel {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl Ord for OptLevel {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        use OptLevel::*;
-        match (self, other) {
-            (Basic, Basic) => std::cmp::Ordering::Equal,
-            (Basic, _) => std::cmp::Ordering::Less,
-            (Peephole, Basic) => std::cmp::Ordering::Greater,
-            (Peephole, Peephole) => std::cmp::Ordering::Equal,
-            (Peephole, Aggressive) => std::cmp::Ordering::Less,
-            (Aggressive, Aggressive) => std::cmp::Ordering::Equal,
-            (Aggressive, _) => std::cmp::Ordering::Greater,
-        }
-    }
-}
-
-/// Optimization passes for [`Vec<Instr>`].
-pub trait OptimizationPasses {
-    /// Loops that are the very first instruction in a brainfuck program are useless, and usually
-    /// used for comments, so we can strip those.
-    fn strip_beginning_bracket_comments(&mut self);
-
-    /// Compress multiple single instructions into one.
-    fn contraction(&mut self);
-
-    /// In brainfuck, a common idiom is `[-]`/`[+]` to reset the current element, but this takes at
-    /// most 255 iterations, which can be easily compressed into just one, which is to do `set mem[p] = 0`.
-    fn clear_loops(&mut self);
-
-    /// Loop backwards over the code, and remove any code until a side-effect is reached.
-    fn clear_dead_sideeffects(&mut self);
-
-    /// Flatten copy loops into constant time operations.
-    fn flatten_copy_loops(&mut self);
-
-    /// Precompute as much as possible before hitting an input side-effect (output side-effects are
-    /// ok).
-    fn precompute(&mut self);
-
-    fn optimize(&mut self, opt_level: OptLevel);
-}
-
-impl Default for OptLevel {
-    fn default() -> Self {
-        Self::Basic
+    fn into_iter(self) -> Self::IntoIter {
+        self.ir.into_iter()
     }
 }
 
@@ -206,12 +58,32 @@ impl FromIterator<Instr> for Ir {
     }
 }
 
-impl IntoIterator for Ir {
-    type Item = Instr;
-    type IntoIter = std::vec::IntoIter<Self::Item>;
+impl FromStr for Ir {
+    type Err = pest_consume::Error<Rule>;
 
-    fn into_iter(self) -> Self::IntoIter {
-        self.ir.into_iter()
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let inputs = Self::parse(Rule::program, s)?;
+
+        let input = inputs.single()?;
+
+        Self::program(input)
+    }
+}
+
+impl Ir {
+    /// Get length of instructions.
+    pub fn length(&self) -> usize {
+        fn count(instrs: &[Instr]) -> usize {
+            instrs
+                .iter()
+                .map(|instr| match instr {
+                    Instr::Jmp(nested) => 1 + count(nested),
+                    _ => 1,
+                })
+                .sum()
+        }
+
+        count(&self.ir)
     }
 }
 
@@ -269,18 +141,6 @@ impl Ir {
         Ok(match_nodes!(input.into_children();
             [instructions(instrs).., EOI(())] => instrs.collect(),
         ))
-    }
-}
-
-impl FromStr for Ir {
-    type Err = anyhow::Error;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let inputs = Self::parse(Rule::program, s)?;
-
-        let input = inputs.single()?;
-
-        Ok(Self::program(input)?)
     }
 }
 
@@ -540,22 +400,5 @@ impl OptimizationPasses for Ir {
             self.precompute();
             println!("{}]", self.length());
         }
-    }
-}
-
-impl Ir {
-    /// Get length of instructions.
-    pub fn length(&self) -> usize {
-        fn count(instrs: &[Instr]) -> usize {
-            instrs
-                .iter()
-                .map(|instr| match instr {
-                    Instr::Jmp(nested) => 1 + count(nested),
-                    _ => 1,
-                })
-                .sum()
-        }
-
-        count(&self.ir)
     }
 }
