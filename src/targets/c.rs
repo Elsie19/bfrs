@@ -12,7 +12,6 @@ impl Target for C {
 
     fn from_ir(ir: crate::parse::Ir) -> String {
         let mut string = String::from("#define _GNU_SOURCE\n");
-        // TODO: Add _GNU_SOURCE
         let printf = &c::include_system("stdio.h", "printf");
         let memchr = &c::include_system("string.h", "memchr");
         let memrchr = &c::include_system("string.h", "memrchr");
@@ -45,7 +44,7 @@ impl Target for C {
                 $(if ir.machine.stdout.is_some() {
                     $printf("%s", $escaped_string);
                 })
-                int p = $(pointer_start);
+                int p = $pointer_start;
 
                 $({
                     let mut body = c::Tokens::new();

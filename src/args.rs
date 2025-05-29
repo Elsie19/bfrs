@@ -20,6 +20,5 @@ pub struct Args {
 pub enum Target {
     Native,
     C,
-    JavaScript,
     Ir,
 }

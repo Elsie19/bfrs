@@ -25,7 +25,6 @@ fn main() -> anyhow::Result<()> {
         CompTarget::C => C::from_ir(ir),
         CompTarget::Native => Qbe::from_ir(ir),
         CompTarget::Ir => TargetIr::from_ir(ir),
-        CompTarget::JavaScript => unimplemented!(),
     };
 
     match args.target {
@@ -49,7 +48,6 @@ fn main() -> anyhow::Result<()> {
             }?;
         }
         CompTarget::Ir => unimplemented!(),
-        CompTarget::JavaScript => unimplemented!(),
     };
 
     Ok(())
