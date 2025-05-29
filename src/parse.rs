@@ -509,31 +509,18 @@ impl OptimizationPasses for Ir {
 
     fn optimize(&mut self, opt_level: OptLevel) {
         if opt_level >= OptLevel::Basic {
-            print!("[>]: Applying basic optimizations... [{}->", self.length());
             self.strip_beginning_bracket_comments();
-            println!("{}]", self.length());
         }
         if opt_level >= OptLevel::Peephole {
-            print!(
-                "[>]: Converting applicable loops to O(1)... [{}->",
-                self.length()
-            );
             self.clear_loops();
-            println!("{}]", self.length());
 
-            print!("[>]: Contracting alike operations... [{}->", self.length());
             self.contraction();
-            println!("{}]", self.length());
         }
         if opt_level >= OptLevel::Aggressive {
             // self.flatten_copy_loops();
-            print!("[>]: Clearing dead code... [{}->", self.length());
             self.clear_dead_sideeffects();
-            println!("{}]", self.length());
 
-            print!("[>]: Precomputing applicable code... [{}->", self.length());
             self.precompute();
-            println!("{}]", self.length());
         }
     }
 }

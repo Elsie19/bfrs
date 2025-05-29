@@ -11,6 +11,7 @@ impl Target for C {
     type InstrFormat = ();
 
     fn from_ir(ir: crate::parse::Ir) -> String {
+        let mut string = String::from("#define _GNU_SOURCE\n");
         // TODO: Add _GNU_SOURCE
         let printf = &c::include_system("stdio.h", "printf");
         let memchr = &c::include_system("string.h", "memchr");
@@ -54,11 +55,9 @@ impl Target for C {
             }
         };
 
-        tokens
-            .to_file_string()
-            .expect("OOPS")
-            .trim_end()
-            .to_string()
+        string.push_str(tokens.to_file_string().expect("OOPS").trim_end());
+
+        string
     }
 
     fn format_instr(_instr: crate::parse::Instr) -> Self::InstrFormat {}
