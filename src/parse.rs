@@ -1,6 +1,5 @@
 use clap::ValueEnum;
 use std::collections::HashMap;
-use std::collections::HashSet;
 use std::fmt::Debug;
 use std::ops::AddAssign;
 use std::str::FromStr;
@@ -8,6 +7,8 @@ use std::str::FromStr;
 use pest_consume::Parser;
 
 use pest_consume::match_nodes;
+
+use crate::machine::Machine;
 
 #[derive(Parser)]
 #[grammar = "instructions.pest"]
@@ -17,7 +18,9 @@ pub struct Ir {
     pub tape_size: usize,
     /// Precomputed tape.
     pub prelude: Vec<u8>,
+    /// Pointer.
     pub pointer: isize,
+    pub machine: Machine,
 }
 
 impl Default for Ir {
@@ -27,6 +30,7 @@ impl Default for Ir {
             tape_size: 30_000,
             prelude: vec![],
             pointer: 0,
+            machine: Machine::new(30_000),
         }
     }
 }
@@ -70,8 +74,16 @@ pub enum Instr {
 impl Instr {
     pub fn has_pure(&self) -> bool {
         match self {
-            Self::Jmp(jmp) => jmp.iter().any(Instr::has_pure),
+            Self::Jmp(jmp) => jmp.iter().all(Instr::has_pure),
             Self::Input | Self::Output => false,
+            _ => true,
+        }
+    }
+
+    pub fn has_pure_with_output(&self) -> bool {
+        match self {
+            Self::Jmp(jmp) => jmp.iter().all(Instr::has_pure_with_output),
+            Self::Input => false,
             _ => true,
         }
     }
@@ -175,20 +187,7 @@ pub trait OptimizationPasses {
     /// ok).
     fn precompute(&mut self);
 
-    fn optimize(&mut self, opt_level: OptLevel) {
-        if opt_level <= OptLevel::Basic {
-            self.strip_beginning_bracket_comments();
-        }
-        if opt_level >= OptLevel::Peephole {
-            self.clear_loops();
-            self.contraction();
-        }
-        if opt_level >= OptLevel::Aggressive {
-            // self.flatten_copy_loops();
-            self.clear_dead_sideeffects();
-            // self.precompute();
-        }
-    }
+    fn optimize(&mut self, opt_level: OptLevel);
 }
 
 impl Default for OptLevel {
@@ -302,6 +301,7 @@ impl OptimizationPasses for Ir {
                     tape_size: self.tape_size,
                     prelude: self.prelude.clone(),
                     pointer: self.pointer,
+                    machine: self.machine.clone(),
                 };
                 sub_ir.contraction();
                 *inner = sub_ir.ir;
@@ -317,6 +317,7 @@ impl OptimizationPasses for Ir {
                         tape_size: self.tape_size,
                         prelude: self.prelude.clone(),
                         pointer: self.pointer,
+                        machine: self.machine.clone(),
                     };
                     sub_ir.contraction();
                     *inner = sub_ir.ir;
@@ -430,7 +431,7 @@ impl OptimizationPasses for Ir {
                     self.ir.push(instr);
                     break;
                 }
-                jmp @ Instr::Jmp(_) if jmp.has_pure() => {
+                jmp @ Instr::Jmp(_) if !jmp.has_pure() => {
                     self.ir.push(jmp);
                     break;
                 }
@@ -477,51 +478,14 @@ impl OptimizationPasses for Ir {
     }
 
     fn precompute(&mut self) {
-        let mut pointer = 0;
-        let mut cells: HashMap<isize, isize> = HashMap::new();
-        let mut cleared: HashSet<isize> = HashSet::new();
+        let mut machine = Machine::new(self.tape_size);
+        let after = machine.run_until(&self.ir, |instr| !Instr::has_pure_with_output(instr));
 
-        let mut cut_idx = 0;
-
-        for (idx, instr) in self.ir.iter().enumerate() {
-            match instr {
-                Instr::IncPtr(n) => pointer += n,
-                Instr::DecPtr(n) => pointer -= n,
-                Instr::SetPtr(n) => pointer = *n,
-                Instr::Inc(n) => {
-                    *cells.entry(pointer).or_insert(0) += n;
-                    cleared.remove(&pointer);
-                }
-                Instr::Dec(n) => {
-                    *cells.entry(pointer).or_insert(0) -= n;
-                    cleared.remove(&pointer);
-                }
-                Instr::Clear => {
-                    cells.remove(&pointer);
-                    cleared.insert(pointer);
-                }
-                Instr::Copy(_) | Instr::ScanLeft | Instr::ScanRight | Instr::Jmp(_) => break,
-                Instr::Input => break,
-                Instr::Output | Instr::Comment(_) => {}
-            }
-
-            cut_idx = idx + 1;
-        }
-
-        for cell in cleared {
-            cells.insert(cell, 0);
-        }
-
-        let max = *cells.keys().max().unwrap_or(&-1);
-        let mut prelude = vec![0u8; (max + 1) as usize];
-        for (k, v) in cells {
-            prelude[k as usize] = v as u8;
-        }
-
-        self.prelude = prelude;
-        self.pointer = pointer;
-
-        self.ir = self.ir.split_off(cut_idx);
+        // Preseed shit.
+        self.prelude = machine.tape.to_vec();
+        self.pointer = machine.pointer as isize;
+        self.machine = machine;
+        self.ir = after;
     }
 
     fn clear_loops(&mut self) {
@@ -541,5 +505,51 @@ impl OptimizationPasses for Ir {
                 }
             }
         }
+    }
+
+    fn optimize(&mut self, opt_level: OptLevel) {
+        if opt_level >= OptLevel::Basic {
+            print!("[>]: Applying basic optimizations... [{}->", self.length());
+            self.strip_beginning_bracket_comments();
+            println!("{}]", self.length());
+        }
+        if opt_level >= OptLevel::Peephole {
+            print!(
+                "[>]: Converting applicable loops to O(1)... [{}->",
+                self.length()
+            );
+            self.clear_loops();
+            println!("{}]", self.length());
+
+            print!("[>]: Contracting alike operations... [{}->", self.length());
+            self.contraction();
+            println!("{}]", self.length());
+        }
+        if opt_level >= OptLevel::Aggressive {
+            // self.flatten_copy_loops();
+            print!("[>]: Clearing dead code... [{}->", self.length());
+            self.clear_dead_sideeffects();
+            println!("{}]", self.length());
+
+            print!("[>]: Precomputing applicable code... [{}->", self.length());
+            self.precompute();
+            println!("{}]", self.length());
+        }
+    }
+}
+
+impl Ir {
+    pub fn length(&self) -> usize {
+        fn count(instrs: &[Instr]) -> usize {
+            instrs
+                .iter()
+                .map(|instr| match instr {
+                    Instr::Jmp(nested) => 1 + count(nested),
+                    _ => 1,
+                })
+                .sum()
+        }
+
+        count(&self.ir)
     }
 }

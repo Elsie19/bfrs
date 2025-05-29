@@ -84,12 +84,41 @@ impl Qbe {
         self.loop_val += 1;
         out
     }
+
+    fn from_stdout(stdout: &str) -> String {
+        let mut module = Module::new();
+        let data = DataDef::new(
+            Linkage::private(),
+            "fmt",
+            None,
+            vec![
+                (Type::Byte, DataItem::Str(stdout.to_string())),
+                (Type::Byte, DataItem::Const(0)),
+            ],
+        );
+        module.add_data(data);
+        let mut func = Function::new(Linkage::public(), "main", vec![], Some(Type::Word));
+        func.add_block("start");
+        func.add_instr(qbe::Instr::Call(
+            "printf".into(),
+            vec![(Type::Long, qbe::Value::Global("fmt".into()))],
+            Some(1),
+        ));
+        func.add_instr(qbe::Instr::Ret(Some(qbe::Value::Const(0))));
+        module.add_function(func);
+
+        module.to_string()
+    }
 }
 
 impl Target for Qbe {
     type InstrFormat = ();
 
     fn from_ir(ir: crate::parse::Ir) -> String {
+        if ir.machine.complete {
+            return Self::from_stdout(&ir.machine.escaped_string());
+        }
+
         let mut table = Qbe::default();
         let mut module = Module::new();
         module.add_data(DataDef::new(

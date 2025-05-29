@@ -6,7 +6,7 @@ edition = "2024"
 [dependencies]
 anyhow = "1.0.98"
 clap = { version = "4.5.38", features = ["derive"] }
+genco = "0.17.10"
 pest = "2.8.0"
 pest_consume = "1.1.3"
 qbe = "2.5.0"
-target-lexicon = "0.13.2"
