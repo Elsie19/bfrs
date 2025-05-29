@@ -1,5 +1,5 @@
 use super::target_opt::Target;
-use bf::{instructions::Instr, ir::Ir};
+use crate::{instructions::Instr, ir::Ir};
 use genco::{
     prelude::*,
     tokens::{ItemStr, from_fn, static_literal},

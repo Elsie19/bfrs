@@ -8,3 +8,5 @@ pub mod ir;
 pub mod machine;
 /// Optimization passes.
 pub mod opt;
+/// Build targets
+pub mod targets;

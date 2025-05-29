@@ -1,5 +1,5 @@
 use super::target_opt::Target;
-use bf::{instructions::Instr, ir::Ir as BfIr};
+use crate::{instructions::Instr, ir::Ir as BfIr};
 
 pub struct Ir {}
 

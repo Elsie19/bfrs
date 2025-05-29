@@ -6,7 +6,7 @@ use std::{
 use qbe::{DataDef, DataItem, Function, Linkage, Module, Type};
 
 use super::target_opt::Target;
-use bf::{instructions::Instr, ir::Ir};
+use crate::{instructions::Instr, ir::Ir};
 
 pub struct Qbe {
     pointer: usize,

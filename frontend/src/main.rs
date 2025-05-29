@@ -2,8 +2,6 @@
 
 /// Parse user arguments.
 mod args;
-/// Output targets.
-mod targets;
 
 use std::fs::{self, File};
 use std::io::Write;
@@ -11,9 +9,9 @@ use std::io::Write;
 use args::{Args, Target as CompTarget};
 use bf::ir::Ir;
 use bf::opt::OptimizationPasses;
+use bf::targets::{c::C, ir::Ir as TargetIr, qbe::Qbe, target_opt::Target};
 use clap::Parser;
 use cmd_lib::run_cmd;
-use targets::{c::C, ir::Ir as TargetIr, qbe::Qbe, target_opt::Target};
 
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
