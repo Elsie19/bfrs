@@ -370,35 +370,66 @@ impl OptimizationPasses for Ir {
 
     fn optimize(&mut self, opt_level: OptLevel) {
         if opt_level >= OptLevel::Basic {
+            let total = self.length() as f64;
             print!("[>]: Stripping comments [{}->", self.length());
             self.strip_beginning_bracket_comments();
-            println!("{}]", self.length());
+            println!(
+                "{}] ~ Fallen by {:.2}%",
+                self.length(),
+                percent_down(total, self.length() as f64)
+            );
         }
         if opt_level >= OptLevel::Peephole {
+            let total = self.length() as f64;
             print!(
                 "[>]: Replacing zeroing loops with constants [{}->",
                 self.length()
             );
             self.clear_loops();
-            println!("{}]", self.length());
+            println!(
+                "{}] ~ Fallen by {:.2}%",
+                self.length(),
+                percent_down(total, self.length() as f64)
+            );
 
+            let total = self.length() as f64;
             print!("[>]: Contracting alike operations [{}->", self.length());
             self.contraction();
-            println!("{}]", self.length());
+            println!(
+                "{}] ~ Fallen by {:.2}%",
+                self.length(),
+                percent_down(total, self.length() as f64)
+            );
         }
         if opt_level >= OptLevel::Aggressive {
             // self.flatten_copy_loops();
 
+            let total = self.length() as f64;
             print!(
                 "[>]: Clearing dead code and side effects [{}->",
                 self.length()
             );
             self.clear_dead_sideeffects();
-            println!("{}]", self.length());
+            println!(
+                "{}] ~ Fallen by {:.2}%",
+                self.length(),
+                percent_down(total, self.length() as f64)
+            );
 
+            let total = self.length() as f64;
             print!("[>]: Precomputing operations [{}->", self.length());
             self.precompute();
-            println!("{}]", self.length());
+            println!(
+                "{}] ~ Fallen by {:.2}%",
+                self.length(),
+                percent_down(total, self.length() as f64)
+            );
         }
     }
+}
+
+const fn percent_down(total: f64, current: f64) -> f64 {
+    let percent_left = (current / total) * 100.0;
+
+    100.0 - percent_left
 }
