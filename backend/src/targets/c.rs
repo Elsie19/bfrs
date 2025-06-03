@@ -18,7 +18,7 @@ impl Target for C {
         let tape_size = ir.tape_size;
         let prelude = ir.prelude.clone();
         let pointer_start = ir.pointer;
-        let escaped_string = format!("\"{}\"", ir.machine.escaped_string_once());
+        let escaped_string = format!("\"{}\"", ir.machine.escaped_string_once_c());
 
         let mut tokens = c::Tokens::new();
 

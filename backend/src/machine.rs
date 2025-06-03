@@ -54,6 +54,28 @@ impl Machine {
             .collect()
     }
 
+    pub fn escaped_string_once_c(&self) -> String {
+        let Some(ref stdout) = self.stdout else {
+            return String::new();
+        };
+
+        stdout
+            .concat()
+            .as_bytes()
+            .iter()
+            .map(|&b| match b {
+                b'\n' => "\\n".into(),
+                b'\r' => "\\r".into(),
+                b'\t' => "\\t".into(),
+                b'\\' => "\\\\".into(),
+                b'\'' => "\\\'".into(),
+                b'"' => "\\\"".into(),
+                0x20..=0x7E => (b as char).to_string(),
+                _ => format!("\\x{:02X}", b),
+            })
+            .collect()
+    }
+
     /// Run until condition is met and return the rest of the instructions that follow the condition.
     pub fn run_until<F>(&mut self, instructions: &[Instr], mut here: F) -> Vec<Instr>
     where
