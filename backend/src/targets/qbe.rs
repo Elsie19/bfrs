@@ -117,7 +117,7 @@ impl Target for Qbe {
 
     fn from_ir(ir: Ir) -> String {
         if ir.machine.complete {
-            return Self::from_stdout(&ir.machine.escaped_string_once());
+            return Self::from_stdout(&ir.machine.escaped_string_once_c());
         }
 
         let mut table = Qbe::default();
