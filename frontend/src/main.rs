@@ -16,7 +16,7 @@ use cmd_lib::run_cmd;
 fn main() -> anyhow::Result<()> {
     let args = Args::parse();
 
-    let mut ir: Ir = fs::read_to_string(args.file.clone())?.parse()?;
+    let mut ir: Ir = fs::read_to_string(&args.file)?.parse()?;
 
     let prog_name = args.file.file_stem().unwrap().to_str().unwrap();
 
